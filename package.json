@@ -30,7 +30,7 @@
     "playwright": "^1.65.1",
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "selenium-webdriver": "^4.52.0",
+    "selenium-webdriver": "^4.53.0",
     "stylelint": "^17.16.0",
     "stylelint-config-standard": "^40.0.0",
     "stylelint-declaration-strict-value": "^1.13.0",
