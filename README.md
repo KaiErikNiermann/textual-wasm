@@ -93,12 +93,6 @@ the substitute. `diagnostics.attach(app, driver)` moves crash output off stderr 
 Pyodide is a browser console nobody is watching — and into the terminal the user is looking
 at. The build output does both for you.
 
-Every one of those claims is **measured, not transcribed**, and the
-[porting matrix](./docs/porting-matrix.md) is generated from the same registry the analyser
-and the guards read. A test fails when it drifts; a characterisation suite re-measures the
-registry inside a real Pyodide. Pyodide's own documentation lists four modules as removed
-that import fine in 314.0.6, which is what a hand-maintained table gets you.
-
 ## Documentation
 
 The [documentation site](https://kaierikniermann.github.io/textual-wasm/) is itself the proof:
