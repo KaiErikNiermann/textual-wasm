@@ -86,26 +86,24 @@ const draft = {
 /**
  * The program this page opens with: a link's, else the last draft, else the first starter.
  *
- * @returns {Promise<{source: string, problem: string | null, fromLink: boolean}>} `problem`
+ * @returns {Promise<{source: string, problem: string | null}>} `problem`
  *   says why a link that was present could not be used, so the page can say so instead of
  *   silently showing something else.
  */
 async function initialProgram() {
   const fallback = draft.read() ?? STARTERS.values().next().value;
   if (location.hash.length <= 1) {
-    return { source: fallback, problem: null, fromLink: false };
+    return { source: fallback, problem: null };
   }
   try {
     return {
       source: await decode(location.hash),
       problem: null,
-      fromLink: true,
     };
   } catch (error) {
     return {
       source: fallback,
       problem: `This link could not be opened: ${error.message}`,
-      fromLink: false,
     };
   }
 }
@@ -151,18 +149,21 @@ async function run(source) {
 }
 
 /**
-Run a program that arrived in a link, asking first if it installs packages.
+Run a program the page opened with, asking first if it installs packages.
 
-Only links ask: a program typed here is the reader's own. The question is decided by
-`doesDeclarePackages`, which errs towards asking, so no reading of the block can let a link
-install without it. Until the reader answers, nothing runs and nothing is downloaded.
+Programs that came from outside ask: a link's, and the saved draft, which can hold a link's
+program the reader never agreed to run (a link opened in a tab that already shows the
+playground becomes the draft once it is on screen). A program run with Run is the reader's
+own. The question is decided by `doesDeclarePackages`, which errs towards asking, so no
+reading of the block can let a program install without it. Until the reader answers,
+nothing runs and nothing is downloaded.
 */
-async function runFromLink(source, current) {
+async function runOpened(source, current) {
   if (!doesDeclarePackages(source)) {
     await run(source);
     return;
   }
-  setStatus("This link installs packages. Check them, then Install and run.");
+  setStatus("This program installs packages. Check them, then Install and run.");
   await askBeforeInstalling(source);
   await run(current());
 }
@@ -258,7 +259,7 @@ async function main() {
   // that link would point at itself.
   document.documentElement.dataset.embedded = String(globalThis !== top);
 
-  const { source: opening, problem, fromLink } = await initialProgram();
+  const { source: opening, problem } = await initialProgram();
   let panel;
   const view = createEditor(opening, () => panel.refresh());
   populateStarters(view);
@@ -284,23 +285,20 @@ async function main() {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: incoming },
       });
-      await runFromLink(incoming, source);
+      await runOpened(incoming, source);
     } catch (error) {
       setStatus(`This link could not be opened: ${error.message}`, "error");
     }
   });
-  if (fromLink) {
-    // Not awaited: a link that asks first waits on the reader, and the page is ready now.
-    void (async () => {
-      try {
-        await runFromLink(source(), source);
-      } catch (error) {
-        setStatus(`The program could not be started: ${error}`, "error");
-      }
-    })();
-  } else {
-    await run(source());
-  }
+  // Not awaited: a program that asks first waits on the reader, and the page is ready now.
+  // A draft goes through the same question as a link, for the reason `runOpened` gives.
+  void (async () => {
+    try {
+      await runOpened(source(), source);
+    } catch (error) {
+      setStatus(`The program could not be started: ${error}`, "error");
+    }
+  })();
   if (problem !== null) {
     setStatus(problem, "error");
   }

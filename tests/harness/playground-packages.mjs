@@ -155,6 +155,39 @@ async function addFromPanel(browser) {
   return { listed, editor, asked };
 }
 
+/**
+ * A link opened in a tab that already shows the playground becomes the saved draft. Opening
+ * the playground with no link later must still ask before that program installs anything.
+ *
+ * @param {import("playwright").Browser} browser
+ */
+async function draftFromLink(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(`${config.url}#${config.links.plain.fragment}`);
+  await page.evaluate((fragment) => {
+    location.hash = fragment;
+  }, config.links.install.fragment);
+  await page.locator("#consent").waitFor({ state: "visible" });
+  // Past the editor's settle delay, so the link's program has been saved as the draft.
+  await page.waitForFunction(() =>
+    localStorage.getItem("textual-playground:draft")?.includes("humanize"),
+  );
+  const requests = [];
+  context.on("request", (request) => requests.push(request.url()));
+  // A fresh load with no fragment. Not followed by a reload: a run writes its program into
+  // the address bar, so a reload would open it as a link, which asks anyway.
+  await page.goto(config.url);
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("#consent").hidden ||
+      document.querySelector("#runner").src.includes("/runner/"),
+  );
+  const asked = await page.locator("#consent").isVisible();
+  await context.close();
+  return { asked, hosts: hosts(requests) };
+}
+
 async function main() {
   const browser = await playwright[config.engine].launch();
   try {
@@ -164,6 +197,7 @@ async function main() {
     }
     result.topLevel = await openRunnerDirectly(browser);
     result.added = await addFromPanel(browser);
+    result.draft = await draftFromLink(browser);
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
     await browser.close();

@@ -210,3 +210,9 @@ def test_a_package_that_does_not_exist_fails_naming_it(observed: dict[str, Any])
     screen = _screen(observed["unknown"])
     assert "could not be installed" in screen
     assert "textual-wasm-no-such-package" in screen
+
+
+def test_a_link_saved_as_the_draft_still_asks(observed: dict[str, Any]) -> None:
+    record = observed["draft"]
+    assert record["asked"]
+    assert not PYPI_HOSTS & set(record["hosts"])
