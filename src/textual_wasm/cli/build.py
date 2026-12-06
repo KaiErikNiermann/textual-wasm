@@ -23,6 +23,7 @@ from textual_wasm.bundler import (
 from textual_wasm.bundler import build as build_site
 from textual_wasm.bundler import serve as serve_site
 from textual_wasm.cli._app import app
+from textual_wasm.csp import PolicyError
 from textual_wasm.target import EntryError
 
 DEFAULT_PORT: int = 8000
@@ -144,6 +145,22 @@ def build(
             help="Refuse to build a closure Pyodide cannot install. Off skips the check.",
         ),
     ] = True,
+    content_security_policy: Annotated[
+        bool,
+        typer.Option(
+            "--csp/--no-csp",
+            help="Write a Content Security Policy into the page, limiting what it and the app "
+            "can load and request. Main thread only.",
+        ),
+    ] = False,
+    csp_connect: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--csp-connect",
+            help="An extra origin the app may request under --csp, like "
+            "https://api.example.com. Repeatable.",
+        ),
+    ] = None,
 ) -> None:
     """Build a Textual app into a static site.
 
@@ -162,6 +179,11 @@ def build(
     `--storage` mounts a persistent filesystem, which is what `textual_wasm.storage` writes
     into. Without it an app that uses the module still runs, reporting its store as
     ephemeral rather than raising.
+
+    `--csp` writes a Content Security Policy into the page. Scripts, styles and requests are
+    then limited to the page's origin, the CDN and PyPI, plus each `--csp-connect` origin
+    the app calls, and `eval` is blocked. It needs the main thread: a page's policy does
+    not reach a worker.
     """
     console = Console()
     try:
@@ -177,8 +199,13 @@ def build(
                 storage=storage,
                 verify_entry=verify_entry,
                 check_dependencies=check_dependencies,
+                content_security_policy=content_security_policy,
+                connect_origins=tuple(csp_connect or ()),
             )
         )
+    except PolicyError as error:
+        console.print(f"[bold red]cannot build[/]: {escape(str(error))}")
+        raise typer.Exit(2) from error
     except (EntryError, ModuleNotFoundError) as error:
         # A mistake in what the user typed, not a fault in this program, and a sixty-line
         # traceback through our own frames buries the one line naming the wrong word.

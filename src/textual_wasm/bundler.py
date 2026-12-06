@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from textual_wasm import csp
 from textual_wasm.doctor import closure
 from textual_wasm.doctor.closure import ClosureConflict
 from textual_wasm.doctor.deps import Dependency, DependencyState, load_catalogue
@@ -166,6 +167,22 @@ class BuildSpec:
     `node_modules/pyodide/pyodide-lock.json`, and a missing lock file is reported as an
     unchecked build rather than a failed one.
     """
+
+    content_security_policy: bool = False
+    """Write a Content Security Policy into the page, derived from what the build loads.
+
+    Off by default because it is a promise about the app as well as the page: with it, the
+    app's own requests reach only the page's origin, the CDN, PyPI when the build installs
+    packages, and `connect_origins`. An app that calls an API elsewhere has to name it. See
+    `textual_wasm.csp` for what the policy allows and why.
+
+    Not available with `worker`: a policy delivered in a `<meta>` element applies to the
+    page, and a worker loaded from the same origin takes its policy from its own response
+    headers, which a static host does not send (measured, see `textual_wasm.csp`).
+    """
+
+    connect_origins: tuple[str, ...] = ()
+    """Extra origins the app may request under `content_security_policy`."""
 
     template: Path | None = None
     """A directory of files copied over the default page, or None for the default.
@@ -364,6 +381,38 @@ def _check_dependencies(requirements: Sequence[str]) -> DependencyCheck:
     )
 
 
+def _check_policy_options(spec: BuildSpec) -> None:
+    """Refuse policy options that would do nothing, or less than they say, before building."""
+    if spec.connect_origins and not spec.content_security_policy:
+        raise csp.PolicyError(
+            "extra connect origins were given without a policy to add them to; "
+            "add the policy (--csp) or drop the origins"
+        )
+    if spec.content_security_policy and spec.worker:
+        raise csp.PolicyError(
+            "a page policy does not reach a worker on a static host, so the app's own "
+            "requests would not be limited; build for the main thread to use the policy"
+        )
+    for origin in spec.connect_origins:
+        csp.check_connect_origin(origin)
+
+
+def _write_policy(page: Path, spec: BuildSpec, requirements: Sequence[str]) -> None:
+    """Put the policy for exactly what this build loads into its page."""
+    content = csp.policy(
+        script_urls=(
+            ASSET_URLS["pyodideIndexUrl"],
+            ASSET_URLS["xtermUrl"],
+            ASSET_URLS["fitAddonUrl"],
+        ),
+        style_urls=(ASSET_URLS["xtermCssUrl"],),
+        runtime_url=ASSET_URLS["pyodideIndexUrl"],
+        installs_packages=bool(requirements),
+        connect=spec.connect_origins,
+    )
+    page.write_text(csp.inject(page.read_text(encoding="utf-8"), content), encoding="utf-8")
+
+
 def build(spec: BuildSpec) -> BuildResult:
     """Produce a self-contained static site for `spec`.
 
@@ -379,7 +428,9 @@ def build(spec: BuildSpec) -> BuildResult:
             package, so a single file is not enough to reconstruct the import path.
         EntryError: If `spec.entry` does not resolve to a Textual `App` and
             `spec.verify_entry` is set.
+        PolicyError: If the policy options contradict each other or name a bad origin.
     """
+    _check_policy_options(spec)
     if not spec.package.exists():
         raise FileNotFoundError(spec.package)
     if not spec.package.is_dir():
@@ -428,6 +479,8 @@ def build(spec: BuildSpec) -> BuildResult:
         "entryUrl": f"./{ENTRY_NAME}",
     }
     (spec.output / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    if spec.content_security_policy:
+        _write_policy(spec.output / "index.html", spec, requirements)
 
     file_count, total_bytes = _measure(spec.output)
     return BuildResult(

@@ -28,6 +28,7 @@ time.sleep(0.5)  # textual-wasm: allow time.sleep - CLI-only path, never reached
 ```console
 textual-wasm build <module:App> <package> [-o dist/] [--title T] [--template DIR]
                    [--worker] [--storage] [--no-check-dependencies] [-r DIST]...
+                   [--csp] [--csp-connect ORIGIN]...
 ```
 
 Writes a self-contained static site. See {doc}`usage` and {doc}`embedding`.
@@ -38,6 +39,15 @@ needs no special headers and deploys to the same static hosts. See {doc}`workers
 `--storage` mounts a persistent filesystem (IndexedDB, via IDBFS) at `/persist`, which is
 what `textual_wasm.storage` writes into. Off by default: it adds a round trip to boot, and an
 app that writes nothing should not ask a user's browser for storage. See {doc}`storage`.
+
+`--csp` writes a Content Security Policy into the page as a `<meta>` element, so it works on
+hosts that cannot set headers. The policy is derived from what the build loads: scripts from
+the page and the CDN, network requests to the page, the CDN and PyPI, and nothing else.
+`eval` and `new Function` are blocked; Pyodide does not need them. An app that calls an API
+elsewhere names its origin with `--csp-connect https://api.example.com` (repeatable). The
+build refuses `--csp` with `--worker`, because a policy in the page does not reach a worker
+on a static host, and `--csp-connect` without `--csp`. The policy cannot stop the app from
+loading another page into its own window.
 
 The build **checks its resolved closure and refuses** to write a site that would die during
 `micropip.install` in someone else's browser. Two different failures:
