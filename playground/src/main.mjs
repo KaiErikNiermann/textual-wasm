@@ -169,8 +169,11 @@ async function run(source) {
   const fresh = runnerFrameLike(current);
   fresh.src = new URL(`#${fragment}`, runnerUrl).href;
   // The runner loads once. A second load means the program navigated its frame elsewhere,
-  // which no policy in the frame can prevent; the page it went to would go on running
-  // inside the playground, so the frame is replaced before it can pose as part of it.
+  // which no policy in the frame can prevent, so the frame is replaced. A second layer only:
+  // the built page's `frame-src 'self'` already blocks the navigation in Chromium and
+  // Firefox (measured 2026-12-06). This catches what gets past that, as under `vite dev`
+  // with no page policy, but not a page that never finishes loading, since it never fires
+  // `load`.
   let loads = 0;
   fresh.addEventListener("load", () => {
     loads += 1;
