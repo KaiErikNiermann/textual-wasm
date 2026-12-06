@@ -22,9 +22,51 @@
           Run
         </button>
         <button id="share" class="control" type="button">Copy link</button>
+        <button
+          id="packages-toggle"
+          class="control"
+          type="button"
+          aria-expanded="false"
+          aria-controls="packages-panel"
+        >
+          Packages <span id="packages-count" class="count"></span>
+        </button>
         <a id="detach" class="control detach" href="./" target="_blank" rel="noopener">Open full window</a>
       </div>
       <p id="status" class="toolbar-status" role="status" aria-live="polite"></p>
+      <!-- Shown instead of running a link whose program installs packages: the reader sees
+           the names before anything is downloaded. Never for programs typed here. -->
+      <section id="consent" class="panel" data-tone="ask" aria-label="Packages this link installs" hidden>
+        <p>This link installs these packages from PyPI before it runs:</p>
+        <ul id="consent-list" class="package-list"></ul>
+        <div class="toolbar-actions">
+          <button id="consent-run" class="control" data-variant="primary" type="button">
+            Install and run
+          </button>
+        </div>
+      </section>
+      <!-- The program's PEP 723 block, as a list. Edits go into the editor, so the program
+           and its packages are always one text, and one link. -->
+      <section id="packages-panel" class="panel" aria-label="Packages" hidden>
+        <ul id="packages-list" class="package-list"></ul>
+        <form id="packages-form" class="package-form">
+          <input
+            id="packages-input"
+            class="control package-input"
+            type="text"
+            placeholder="humanize, or humanize>=4"
+            aria-label="Package to add"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button class="control" type="submit">Add</button>
+        </form>
+        <p class="panel-caption">
+          Installed from PyPI before the program runs: pure-Python packages, and those Pyodide
+          builds. A name alone is pinned to its current release, so a shared link installs the
+          same version later.
+        </p>
+      </section>
     </header>
     <main class="workspace">
       <section class="pane" aria-label="Editor">

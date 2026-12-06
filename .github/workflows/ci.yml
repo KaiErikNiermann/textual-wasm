@@ -92,6 +92,7 @@ jobs:
               - 'tests/**'
               - 'bench/**'
               - 'scripts/**'
+              - 'playground/**'
             example:
               - *shared
               - 'src/**'
@@ -131,6 +132,10 @@ jobs:
         # missing optional tool is one people learn to ignore - so if this step were absent
         # the registry could drift with CI green.
         run: pnpm install --frozen-lockfile
+      - name: install the playground's packages
+        # The page's PEP 723 reader is tested against the runner's in Node, and it imports
+        # smol-toml from the playground's own node_modules.
+        run: pnpm --dir playground install --frozen-lockfile
       - name: ruff (lint)
         run: poetry run ruff check src tests playground/runner bench
       - name: ruff (format)
@@ -262,6 +267,16 @@ jobs:
         env:
           TEXTUAL_WASM_BROWSER: ${{ matrix.browser }}
         run: poetry run pytest tests/test_bridge_errors.py -v
+
+      - name: the playground asks before a link installs, and fetches nothing it refused
+        # Every leg, with the leg's own engine: the claims are about which requests a page
+        # and a sandboxed frame make, and what an opaque origin can do, which is where
+        # engines differ. Builds the playground and installs a package from PyPI.
+        env:
+          TEXTUAL_WASM_BROWSER: ${{ matrix.browser }}
+        run: |
+          pnpm --dir playground install --frozen-lockfile
+          poetry run pytest tests/test_playground_browser.py -v
 
       - name: a worker keeps the page responsive, and the main thread does not
         # The measurement worker mode exists for, and the one thing the render comparison

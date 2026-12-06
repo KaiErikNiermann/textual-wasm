@@ -4,18 +4,28 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from textual.app import App
+from textual.content import Content
+from textual.widgets import Static
 
 from playground_runner import share
 from playground_runner.app import (
+    Failure,
     NoAppError,
+    install_dependencies,
+    is_sandboxed,
     load,
     program_frames,
 )
+from playground_runner.dependencies import MetadataError
+from textual_wasm import packages
 
 STARTERS = Path(__file__).resolve().parent.parent / "playground" / "starters"
 
@@ -123,3 +133,72 @@ def test_every_starter_builds_an_app(starter: Path, tmp_path: Path) -> None:
     """The picker's programs are the first thing anyone runs; a broken one is the first
     impression."""
     assert isinstance(load(starter.read_text(encoding="utf-8"), tmp_path), App)
+
+
+# --- packages the program declares ------------------------------------------------------
+
+
+class _Installer:
+    """Stands in for the page's `textual_wasm_packages` module and records each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def install(self, requirements: object) -> None:
+        self.calls.append(list(cast("list[str]", requirements)))
+
+
+def _identity(value: object) -> object:
+    return value
+
+
+@pytest.fixture
+def installer(monkeypatch: pytest.MonkeyPatch) -> _Installer:
+    fake = _Installer()
+    monkeypatch.setattr(packages, "_host", lambda: fake)
+    # `to_js` exists only inside Pyodide; outside it a list is already what the fake wants.
+    monkeypatch.setitem(
+        sys.modules,
+        "pyodide.ffi",
+        SimpleNamespace(JsException=RuntimeError, to_js=_identity),
+    )
+    return fake
+
+
+async def test_declared_packages_are_installed(installer: _Installer) -> None:
+    await install_dependencies('# /// script\n# dependencies = ["humanize>=4"]\n# ///\n' + HELLO)
+    assert installer.calls == [["humanize>=4"]]
+
+
+async def test_a_program_without_packages_installs_nothing(installer: _Installer) -> None:
+    await install_dependencies(HELLO)
+    assert installer.calls == []
+
+
+async def test_a_refused_entry_installs_nothing_at_all(installer: _Installer) -> None:
+    """Checked as a whole before the first request: a good entry next to a URL is not
+    fetched either."""
+    source = (
+        '# /// script\n# dependencies = ["humanize", "x @ https://evil.example/x.whl"]\n# ///\n'
+    )
+    with pytest.raises(MetadataError, match="names a URL"):
+        await install_dependencies(source)
+    assert installer.calls == []
+
+
+def test_only_an_opaque_origin_counts_as_sandboxed() -> None:
+    assert is_sandboxed("null")
+    assert not is_sandboxed("https://kaierikniermann.github.io")
+    assert not is_sandboxed("http://127.0.0.1:8000")
+
+
+async def test_failure_text_is_shown_literally() -> None:
+    """Package names and errors come from someone else's link; markup in them stays text."""
+    hostile = "[bold red]pwned[/] [link=https://evil.example]x[/link] <script>alert(1)</script>"
+    app = Failure(hostile, hostile)
+    async with app.run_test() as pilot:
+        for widget_id in ("#heading", "#detail"):
+            shown = pilot.app.query_one(widget_id, Static).render()
+            assert isinstance(shown, Content)
+            assert shown.plain == hostile
+            assert list(shown.spans) == []

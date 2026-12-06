@@ -7,7 +7,7 @@
        "/^padding/", "/^margin/", "/gap$/", "/^border-radius/",
        "transition-duration", "animation-duration", "box-shadow"],
       {
-        "ignoreValues": ["currentColor", "transparent", "inherit", "initial", "unset",
+        "ignoreValues": ["currentColor", "currentcolor", "transparent", "inherit", "initial", "unset",
                          "revert", "none", "auto", "0", "1px", "100%"],
         "disableFix": true,
         "message": "PC-1: use a design token (var(--…)), not a literal"
