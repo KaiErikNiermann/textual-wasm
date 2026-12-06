@@ -29,3 +29,17 @@ def engines() -> tuple[str, ...]:
     """Which engines this run should drive."""
     chosen = os.environ.get(ENGINE_VARIABLE, "").strip()
     return (chosen,) if chosen else DEFAULT_ENGINES
+
+
+ENDPOINT_VARIABLE: Final[str] = "TEXTUAL_WASM_BROWSER_ENDPOINT"
+"""A Playwright browser server to connect to, instead of launching an engine here.
+
+For an engine this machine cannot launch: Playwright's WebKit needs system libraries a
+non-Debian host lacks, and its Docker image can serve it instead
+(`npx playwright run-server`). Read only by the suites that pass it on to their harness.
+"""
+
+
+def endpoint() -> str | None:
+    """The browser server to connect to, if one is set."""
+    return os.environ.get(ENDPOINT_VARIABLE, "").strip() or None

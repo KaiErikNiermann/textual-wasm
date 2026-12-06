@@ -11,14 +11,16 @@ the install scenario downloads a package from PyPI.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from tests.browser_engines import engines
+from tests.browser_engines import endpoint, engines
 
 from playground_runner import share
 from textual_wasm import node
@@ -200,13 +202,27 @@ TOP_LEVEL: Final[str] = share.encode(
 
 
 @pytest.fixture(scope="module")
-def site() -> Path:
-    """The playground as it deploys: runner build plus Vite build."""
+def site() -> Generator[str]:
+    """The playground as it deploys, served, and the URL it is served at.
+
+    Served first and built second, because the build names the origin it is served from in
+    the runner's policy (WebKit needs it; see `textual_wasm.csp.policy`), and a port the
+    server chose itself is the only one that cannot collide. The server reads files per
+    request, so the build can replace the directory under it.
+    """
     pnpm = shutil.which("pnpm")
     if pnpm is None:
         pytest.skip("pnpm is not installed")
-    subprocess.run([pnpm, "--dir", str(PLAYGROUND), "build"], check=True, capture_output=True)  # noqa: S603
-    return PLAYGROUND / "dist"
+    dist = PLAYGROUND / "dist"
+    dist.mkdir(exist_ok=True)
+    with background_server(dist) as url:
+        subprocess.run(  # noqa: S603
+            [pnpm, "--dir", str(PLAYGROUND), "build"],
+            check=True,
+            capture_output=True,
+            env={**os.environ, "PLAYGROUND_ORIGIN": url.rstrip("/")},
+        )
+        yield url
 
 
 @pytest.fixture(scope="module")
@@ -222,17 +238,18 @@ def other_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="module", params=engines())
-def observed(request: pytest.FixtureRequest, site: Path, other_site: Path) -> dict[str, Any]:
+def observed(request: pytest.FixtureRequest, site: str, other_site: Path) -> dict[str, Any]:
     available = node.availability([node.PLAYWRIGHT_PACKAGE])
     if not available.available or available.node is None or available.resolve_from is None:
         pytest.skip(f"{available.reason} {node.BROWSER_HINT}")
-    with background_server(site) as url, background_server(other_site) as other:
+    with background_server(other_site) as other:
         result = node.run_harness(
             "playground-packages.mjs",
             {
                 "resolveFrom": str(available.resolve_from),
-                "url": url,
+                "url": site,
                 "engine": request.param,
+                "endpoint": endpoint(),
                 "links": LINKS,
                 "topLevel": TOP_LEVEL,
                 "other": other,

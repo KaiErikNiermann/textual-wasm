@@ -5,9 +5,10 @@
  * security claims are about what is *not* fetched: nothing before the reader agrees, nothing
  * from a host a link names, nothing at all for a program the runner refuses.
  *
- * Input `{ resolveFrom, url, engine, links: {name: fragment}, topLevel: fragment }`. Emits one
- * record per scenario: `{ asked, listed, pypiLinks, beforeClick, screen, hosts, urls,
- * sandbox, scriptElements }`, and `topLevel: { screen, title }`.
+ * Input `{ resolveFrom, url, engine, endpoint, links: {name: fragment}, topLevel: fragment }`,
+ * where `endpoint`, when set, is a Playwright browser server to connect to instead of
+ * launching. Emits one record per scenario: `{ asked, listed, pypiLinks, beforeClick, screen,
+ * hosts, urls, sandbox, scriptElements }`, and `topLevel: { screen, title }`.
  */
 
 import { readFileSync } from "node:fs";
@@ -256,7 +257,8 @@ async function navigateAway(browser) {
 }
 
 async function main() {
-  const browser = await playwright[config.engine].launch();
+  const engine = playwright[config.engine];
+  const browser = await (config.endpoint ? engine.connect(config.endpoint) : engine.launch());
   try {
     const result = { browserVersion: browser.version(), other: config.other };
     for (const [name, { fragment, expect }] of Object.entries(config.links)) {
