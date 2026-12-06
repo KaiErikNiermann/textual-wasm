@@ -26,14 +26,16 @@ def _directives(content: str) -> dict[str, list[str]]:
     }
 
 
-def _policy(**overrides: object) -> dict[str, list[str]]:
-    arguments: dict[str, object] = {
-        "script_urls": (f"{CDN}/pyodide/v1/full/", f"{CDN}/npm/x/lib/x.mjs"),
-        "style_urls": (f"{CDN}/npm/x/css/x.css",),
-        "runtime_url": f"{CDN}/pyodide/v1/full/",
-        "installs_packages": True,
-    } | overrides
-    return _directives(csp.policy(**arguments))  # pyright: ignore[reportArgumentType]
+def _policy(
+    *, installs_packages: bool = True, connect: tuple[str, ...] = (), site: tuple[str, ...] = ()
+) -> dict[str, list[str]]:
+    loads = csp.PageLoads(
+        script_urls=(f"{CDN}/pyodide/v1/full/", f"{CDN}/npm/x/lib/x.mjs"),
+        style_urls=(f"{CDN}/npm/x/css/x.css",),
+        runtime_url=f"{CDN}/pyodide/v1/full/",
+        installs_packages=installs_packages,
+    )
+    return _directives(csp.policy(loads, connect=connect, site=site))
 
 
 def test_everything_not_named_falls_to_none() -> None:
@@ -62,6 +64,12 @@ def test_extra_origins_are_added_once() -> None:
     assert connect[-1] == "https://api.example.com"
 
 
+def test_the_site_origin_is_listed_wherever_self_is() -> None:
+    site = "https://example.github.io"
+    for name, values in _policy(site=(site,)).items():
+        assert ("'self'" in values) == (site in values), name
+
+
 def test_documents_cannot_be_rebased_or_submit_forms() -> None:
     directives = _policy()
     assert directives["base-uri"] == ["'none'"]
@@ -73,7 +81,7 @@ def test_documents_cannot_be_rebased_or_submit_forms() -> None:
     "origin", ["https://api.example.com", "wss://live.example.com:8443", "http://127.0.0.1:9000"]
 )
 def test_an_origin_is_accepted(origin: str) -> None:
-    assert csp.check_connect_origin(origin) == origin
+    assert csp.check_origin(origin) == origin
 
 
 @pytest.mark.parametrize(
@@ -91,7 +99,7 @@ def test_an_origin_is_accepted(origin: str) -> None:
 )
 def test_anything_but_an_origin_is_refused(origin: str) -> None:
     with pytest.raises(csp.PolicyError):
-        csp.check_connect_origin(origin)
+        csp.check_origin(origin)
 
 
 def test_the_policy_goes_right_after_the_charset() -> None:
@@ -145,6 +153,11 @@ def test_a_build_without_the_policy_has_none(tmp_path: Path) -> None:
     [
         ({"content_security_policy": True, "worker": True}, "does not reach a worker"),
         ({"connect_origins": ("https://api.example.com",)}, "without a policy"),
+        ({"site_origins": ("https://example.github.io",)}, "without a policy"),
+        (
+            {"content_security_policy": True, "site_origins": ("https://x.io/docs/",)},
+            "path",
+        ),
         (
             {"content_security_policy": True, "connect_origins": ("api.example.com",)},
             "is not an origin",

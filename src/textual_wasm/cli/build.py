@@ -161,6 +161,14 @@ def build(
             "https://api.example.com. Repeatable.",
         ),
     ] = None,
+    csp_origin: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--csp-origin",
+            help="An origin the site is served from, for a page loaded into a sandboxed "
+            "frame: WebKit does not count its server as 'self'. Repeatable.",
+        ),
+    ] = None,
 ) -> None:
     """Build a Textual app into a static site.
 
@@ -201,6 +209,7 @@ def build(
                 check_dependencies=check_dependencies,
                 content_security_policy=content_security_policy,
                 connect_origins=tuple(csp_connect or ()),
+                site_origins=tuple(csp_origin or ()),
             )
         )
     except PolicyError as error:

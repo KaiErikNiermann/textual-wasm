@@ -184,6 +184,15 @@ class BuildSpec:
     connect_origins: tuple[str, ...] = ()
     """Extra origins the app may request under `content_security_policy`."""
 
+    site_origins: tuple[str, ...] = ()
+    """Origins the site is served from, listed beside `'self'` in the policy.
+
+    Needed only for a build loaded into a frame sandboxed without `allow-same-origin`, as
+    the playground's runner is: WebKit does not count such a page's own server as `'self'`
+    when it fetches its own files, so the page cannot load its manifest. See
+    `textual_wasm.csp.policy`.
+    """
+
     template: Path | None = None
     """A directory of files copied over the default page, or None for the default.
 
@@ -383,9 +392,9 @@ def _check_dependencies(requirements: Sequence[str]) -> DependencyCheck:
 
 def _check_policy_options(spec: BuildSpec) -> None:
     """Refuse policy options that would do nothing, or less than they say, before building."""
-    if spec.connect_origins and not spec.content_security_policy:
+    if (spec.connect_origins or spec.site_origins) and not spec.content_security_policy:
         raise csp.PolicyError(
-            "extra connect origins were given without a policy to add them to; "
+            "policy origins were given without a policy to add them to; "
             "add the policy (--csp) or drop the origins"
         )
     if spec.content_security_policy and spec.worker:
@@ -393,22 +402,25 @@ def _check_policy_options(spec: BuildSpec) -> None:
             "a page policy does not reach a worker on a static host, so the app's own "
             "requests would not be limited; build for the main thread to use the policy"
         )
-    for origin in spec.connect_origins:
-        csp.check_connect_origin(origin)
+    for origin in (*spec.connect_origins, *spec.site_origins):
+        csp.check_origin(origin)
 
 
 def _write_policy(page: Path, spec: BuildSpec, requirements: Sequence[str]) -> None:
     """Put the policy for exactly what this build loads into its page."""
     content = csp.policy(
-        script_urls=(
-            ASSET_URLS["pyodideIndexUrl"],
-            ASSET_URLS["xtermUrl"],
-            ASSET_URLS["fitAddonUrl"],
+        csp.PageLoads(
+            script_urls=(
+                ASSET_URLS["pyodideIndexUrl"],
+                ASSET_URLS["xtermUrl"],
+                ASSET_URLS["fitAddonUrl"],
+            ),
+            style_urls=(ASSET_URLS["xtermCssUrl"],),
+            runtime_url=ASSET_URLS["pyodideIndexUrl"],
+            installs_packages=bool(requirements),
         ),
-        style_urls=(ASSET_URLS["xtermCssUrl"],),
-        runtime_url=ASSET_URLS["pyodideIndexUrl"],
-        installs_packages=bool(requirements),
         connect=spec.connect_origins,
+        site=spec.site_origins,
     )
     page.write_text(csp.inject(page.read_text(encoding="utf-8"), content), encoding="utf-8")
 

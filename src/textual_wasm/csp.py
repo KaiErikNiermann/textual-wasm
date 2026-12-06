@@ -33,6 +33,7 @@ the policy in its page, and was blocked from a main-thread build with the same p
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
@@ -58,13 +59,13 @@ def origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def check_connect_origin(origin: str) -> str:
-    """An extra `connect-src` origin as given, if it is one.
+def check_origin(origin: str) -> str:
+    """An origin given for the policy (`--csp-connect`, `--csp-origin`), if it is one.
 
     Raises:
         PolicyError: For anything but a bare `scheme://host[:port]` with a web scheme. A path
             would silently narrow the source to that path in CSP, which is never what
-            `--csp-connect` means, and a wildcard or keyword would undo the policy.
+            either option means, and a wildcard or keyword would undo the policy.
     """
     parts = urlsplit(origin)
     if parts.scheme not in ALLOWED_CONNECT_SCHEMES or not parts.netloc:
@@ -80,37 +81,51 @@ def check_connect_origin(origin: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def policy(
-    *,
-    script_urls: Iterable[str],
-    style_urls: Iterable[str],
-    runtime_url: str,
-    installs_packages: bool,
-    connect: Iterable[str] = (),
-) -> str:
-    """The policy for a page that loads exactly these URLs.
+@dataclass(frozen=True)
+class PageLoads:
+    """What a built page loads from other origins, as its manifest names it."""
+
+    script_urls: tuple[str, ...]
+    """Absolute URLs of every script or module the page imports."""
+
+    style_urls: tuple[str, ...]
+    """Absolute URLs of stylesheets the page links."""
+
+    runtime_url: str
+    """Pyodide's index URL, which it fetches its own files and packages from."""
+
+    installs_packages: bool
+    """Whether micropip installs anything from PyPI."""
+
+
+def policy(loads: PageLoads, *, connect: Iterable[str] = (), site: Iterable[str] = ()) -> str:
+    """The policy for a page that loads exactly `loads`.
 
     Args:
-        script_urls: Absolute URLs of every script or module the page imports.
-        style_urls: Absolute URLs of stylesheets the page links.
-        runtime_url: Pyodide's index URL, which it fetches its own files and packages from.
-        installs_packages: Whether micropip installs anything from PyPI.
+        loads: The page's scripts, stylesheets and runtime.
         connect: Further origins the app itself is allowed to request.
+        site: Origins the site itself is served from, listed wherever `'self'` is. WebKit
+            does not match `'self'` against the server of a page sandboxed into an opaque
+            origin when the page fetches its own files (measured 2026-12-06, WebKit 27.2:
+            the playground runner's `fetch("./app.json")` was refused under
+            `connect-src 'self'` and allowed once its origin was listed); Chromium and
+            Firefox match it against the page's URL.
     """
-    scripts = sorted({origin_of(url) for url in script_urls})
-    styles = sorted({origin_of(url) for url in style_urls})
-    requests = [origin_of(runtime_url)]
-    if installs_packages:
+    scripts = sorted({origin_of(url) for url in loads.script_urls})
+    styles = sorted({origin_of(url) for url in loads.style_urls})
+    requests = [origin_of(loads.runtime_url)]
+    if loads.installs_packages:
         requests.extend(PYPI_ORIGINS)
-    requests.extend(check_connect_origin(origin) for origin in connect)
+    requests.extend(check_origin(origin) for origin in connect)
+    own = " ".join(["'self'", *(check_origin(origin) for origin in site)])
     directives = (
         "default-src 'none'",
-        f"script-src 'self' {' '.join(scripts)} 'wasm-unsafe-eval'",
-        f"style-src 'self' {' '.join(styles)} 'unsafe-inline'",
-        f"connect-src 'self' {' '.join(dict.fromkeys(requests))}",
-        "worker-src 'self'",
-        "img-src 'self' data:",
-        "font-src 'self'",
+        f"script-src {own} {' '.join(scripts)} 'wasm-unsafe-eval'",
+        f"style-src {own} {' '.join(styles)} 'unsafe-inline'",
+        f"connect-src {own} {' '.join(dict.fromkeys(requests))}",
+        f"worker-src {own}",
+        f"img-src {own} data:",
+        f"font-src {own}",
         "base-uri 'none'",
         "form-action 'none'",
     )

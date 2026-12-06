@@ -28,7 +28,7 @@ time.sleep(0.5)  # textual-wasm: allow time.sleep - CLI-only path, never reached
 ```console
 textual-wasm build <module:App> <package> [-o dist/] [--title T] [--template DIR]
                    [--worker] [--storage] [--no-check-dependencies] [-r DIST]...
-                   [--csp] [--csp-connect ORIGIN]...
+                   [--csp] [--csp-connect ORIGIN]... [--csp-origin ORIGIN]...
 ```
 
 Writes a self-contained static site. See {doc}`usage` and {doc}`embedding`.
@@ -48,6 +48,11 @@ elsewhere names its origin with `--csp-connect https://api.example.com` (repeata
 build refuses `--csp` with `--worker`, because a policy in the page does not reach a worker
 on a static host, and `--csp-connect` without `--csp`. The policy cannot stop the app from
 loading another page into its own window.
+
+A build loaded into a frame sandboxed without `allow-same-origin` also needs
+`--csp-origin https://example.github.io`, naming the origin the site is served from. WebKit
+does not count such a page's own server as `'self'` when it fetches its own files, so
+without it the page cannot load its manifest in Safari.
 
 The build **checks its resolved closure and refuses** to write a site that would die during
 `micropip.install` in someone else's browser. Two different failures:
