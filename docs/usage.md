@@ -39,6 +39,11 @@ This is common: of ten Textual applications surveyed on GitHub, two took require
 constructor arguments. There is no browser command line to parse, so deciding those
 defaults is something only you can do.
 
+In the browser the factory may also be `async def`. The runtime awaits what it returns, so
+an app can do asynchronous work before it exists, such as installing more packages with
+`textual_wasm.packages.install`. Textual's own runner does not await a factory, so an async
+one works only in a build.
+
 The output is nine files:
 
 ```
