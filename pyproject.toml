@@ -146,7 +146,8 @@ venv = ".venv"
 # --- Pytest -----------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["playground/runner", "bench"]
+# The root too, so a suite can import a shared helper as `tests.<module>`.
+pythonpath = [".", "playground/runner", "bench"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-q --strict-markers"

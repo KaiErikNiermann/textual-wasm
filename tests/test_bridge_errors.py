@@ -19,12 +19,12 @@ machine can be expected to have.
 
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 from typing import Final, cast
 
 import pytest
+from tests.browser_engines import engines
 
 from textual_wasm import node
 from textual_wasm.bundler import BuildSpec, background_server, build
@@ -35,32 +35,6 @@ HARNESS: Final[str] = "bridge-errors.mjs"
 HARNESS_DIR: Final[Path] = Path(__file__).parent / "harness"
 ERRORS_APP: Final[str] = "tests.bridge_errors_app:ErrorApp"
 PACKAGE: Final[Path] = Path(__file__).parent
-
-ENGINE_VARIABLE: Final[str] = "TEXTUAL_WASM_BROWSER"
-"""Names one engine to drive, instead of all of them.
-
-CI sets it per matrix leg, because each leg installs only its own engine - a suite that
-iterated engines internally would be duplicating an axis the matrix already has, and would
-reach for a binary the runner it is on was never given. Unset, which is the local case, every
-engine runs.
-"""
-
-DEFAULT_ENGINES: Final[tuple[str, ...]] = ("chromium", "firefox")
-"""What a local run drives, and no more.
-
-WebKit is deliberately absent from the *default* rather than from the suite. Playwright's
-WebKit needs system libraries a non-Debian host does not have - this project's own `check`
-fails the same way on the same machine - so defaulting to it would make `just test-browser`
-fail for a reason that has nothing to do with the channel. CI names it explicitly on the leg
-that installed it, which is where the answer for WebKit actually comes from.
-"""
-
-
-def _engines() -> tuple[str, ...]:
-    """Which engines this run should drive."""
-    chosen = os.environ.get(ENGINE_VARIABLE, "").strip()
-    return (chosen,) if chosen else DEFAULT_ENGINES
-
 
 HOSTILE_TEXT: Final[str] = "\x1b[31m \x00 \u202e \U0001f600 done"
 """What the harness puts on the raw pipe. Chosen so that anything which decodes, re-encodes
@@ -114,7 +88,7 @@ def browser_available() -> None:
         pytest.skip(f"{available.reason} {node.BROWSER_HINT}")
 
 
-@pytest.fixture(params=_engines(), scope="module")
+@pytest.fixture(params=engines(), scope="module")
 def observed(request: pytest.FixtureRequest, browser_available: None) -> dict[str, object]:
     """One full hostile-input run, per engine."""
     return _run(str(request.param))
