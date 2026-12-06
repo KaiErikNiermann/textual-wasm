@@ -54,10 +54,12 @@ cp -r examples/svelte-app/dist "${OUT}/demos/svelte"
 step "playground"
 # The same two-build shape as the Svelte demo: the runner is an ordinary textual-wasm build
 # under `public/`, and Vite bundles the editor page around it without ever seeing the Python.
-poetry run textual-wasm build playground_runner.app:create playground/runner/playground_runner \
-  -o playground/public/runner --title "Playground"
+# The playground's own `build` script, so this and a local build cannot drift apart. The
+# origin goes into the runner's policy for WebKit, which does not count a sandboxed page's
+# own server as 'self'; override it for a deploy elsewhere.
 pnpm --dir playground install --frozen-lockfile
-pnpm --dir playground exec vite build
+PLAYGROUND_ORIGIN="${PLAYGROUND_ORIGIN:-https://kaierikniermann.github.io}" \
+  pnpm --dir playground build
 rm -rf "${OUT}/playground"
 cp -r playground/dist "${OUT}/playground"
 

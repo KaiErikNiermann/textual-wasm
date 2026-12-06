@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Write a Textual app in the browser, run it under Pyodide, and share it as a link.",
   "scripts": {
-    "runner": "poetry run textual-wasm build playground_runner.app:create runner/playground_runner -r packaging==26.1 -o public/runner --title Playground --csp",
+    "runner": "poetry run textual-wasm build playground_runner.app:create runner/playground_runner -r packaging==26.1 -o public/runner --title Playground --csp ${PLAYGROUND_ORIGIN:+--csp-origin \"$PLAYGROUND_ORIGIN\"}",
     "dev": "pnpm runner && vite",
     "build": "pnpm runner && vite build",
     "preview": "vite preview"
