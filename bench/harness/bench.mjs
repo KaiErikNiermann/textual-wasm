@@ -376,7 +376,15 @@ async function main() {
       inFlight.delete(request.url());
     };
     context.on("requestfinished", forget);
-    context.on("requestfailed", forget);
+    // A failed request with the engine's own reason (`NS_ERROR_NET_RESET`, `net::ERR_…`). The
+    // page's console says only "CORS request did not succeed" for any network-level failure in
+    // Firefox, which names no cause.
+    context.on("requestfailed", (request) => {
+      forget(request);
+      process.stderr.write(
+        `[request failed] ${request.failure()?.errorText ?? "?"} ${request.method()} ${request.url()}\n`,
+      );
+    });
     let data;
     try {
       if (NEEDS_CLIENT.has(config.scenario)) {
