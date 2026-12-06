@@ -158,6 +158,15 @@ def test_entries_that_are_not_a_pypi_requirement_are_refused(entry: str) -> None
         parse_requirement(entry)
 
 
+@pytest.mark.parametrize(
+    "entry", ["humanize===4.12.3", "x===//evil.example/x-1.0-py3-none-any.whl"]
+)
+def test_arbitrary_equality_is_refused(entry: str) -> None:
+    """`===` takes any string as its version, the one operator `packaging` does not check."""
+    with pytest.raises(MetadataError, match="==="):
+        parse_requirement(entry)
+
+
 def test_an_overlong_entry_is_refused() -> None:
     with pytest.raises(MetadataError, match="over 200 characters"):
         parse_requirement("a" * (MAX_REQUIREMENT_CHARS + 1))

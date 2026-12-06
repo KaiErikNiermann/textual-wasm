@@ -214,6 +214,11 @@ def parse_requirement(entry: str) -> Requirement:
     # (micropip 0.11.1, transaction.py:83-88), and PEP 508 allows that name.
     if requirement.name.lower().endswith(".whl"):
         raise MetadataError(f"dependency {entry!r} is a wheel file name, not a package name")
+    # `===` compares as a raw string with no PEP 440 syntax, so its "version" can be a path
+    # or a URL fragment. micropip would only look it up on the index, but nothing in the
+    # playground needs it, and every other operator's version is checked by `packaging`.
+    if any(specifier.operator == "===" for specifier in requirement.specifier):
+        raise MetadataError(f"dependency {entry!r} uses '===', which is not supported")
     return requirement
 
 

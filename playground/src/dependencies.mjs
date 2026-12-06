@@ -238,6 +238,9 @@ export function entryProblem(entry) {
   if (name.toLowerCase().endsWith(".whl")) {
     return "a wheel file name, not a package name";
   }
+  if (entry.includes("===")) {
+    return "'===' is not supported; use '=='";
+  }
   return null;
 }
 
