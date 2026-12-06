@@ -372,7 +372,48 @@ export async function importPyodide(manifest) {
  *   the application exits. It is deliberately not awaited here: a module whose top-level
  *   evaluation waits for the application to exit never finishes evaluating.
  */
+/**
+ * Make every failed `fetch` reject with an error Pyodide can hand to Python.
+ *
+ * Pyodide treats a JavaScript value as an error only if it has a `stack` property, or is a
+ * `DOMException` (`JsProxy_compute_typeflags` in `src/core/jsproxy.c`, pyodide 314.0.6 and
+ * `main` at a080884). WebKit rejects a failed `fetch` with a `TypeError` that has no `stack`
+ * (measured 2026-12-06, WebKit 27.2: refused connections, CORS failures and policy blocks
+ * alike). Python then gets no exception at all: the awaiting code hangs, and the console
+ * shows `TypeError: invalid exception object`. Chromium and Firefox give such errors a
+ * `stack`, so this changes nothing there.
+ *
+ * The same error object is rethrown with a `stack` added, so callers that check its type or
+ * identity see no difference. Drop this once a Pyodide release recognises such errors.
+ *
+ * @param {typeof globalThis} scope the global whose `fetch` to wrap: a window or a worker
+ */
+export function giveFetchErrorsAStack(scope) {
+  const nativeFetch = scope.fetch;
+  if (STACKED_FETCHES.has(nativeFetch)) {
+    return;
+  }
+  const wrapped = async (...parameters) => {
+    try {
+      return await nativeFetch.apply(scope, parameters);
+    } catch (error) {
+      if (error !== null && typeof error === "object" && !Object.hasOwn(error, "stack")) {
+        error.stack ??= `${error.name}: ${error.message}`;
+      }
+      throw error;
+    }
+  };
+  STACKED_FETCHES.add(wrapped);
+  scope.fetch = wrapped;
+}
+
+/**
+ * The wrappers already installed, so a second boot in the same global does not wrap twice.
+ */
+const STACKED_FETCHES = new WeakSet();
+
 export async function boot({ manifest, host, bridge, loadPyodide, onStatus }) {
+  giveFetchErrorsAStack(globalThis);
   onStatus("booting", "starting Python…", "interpreter");
   const pyodide = await loadPyodide({
     indexURL: manifest.pyodideIndexUrl,

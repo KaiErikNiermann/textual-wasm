@@ -9,10 +9,11 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 from textual.app import App
 
 import textual_wasm
-from textual_wasm import packages
+from textual_wasm import node, packages
 
 ENTRY = Path(textual_wasm.__file__).parent / "assets" / "entry.py"
 
@@ -55,3 +56,32 @@ def test_the_page_registers_the_module_the_python_side_imports() -> None:
     match = re.search(r'^export const PACKAGES_MODULE = "([^"]+)";$', boot, re.MULTILINE)
     assert match is not None
     assert match.group(1) == packages.PACKAGES_MODULE
+
+
+def test_a_failed_fetch_always_rejects_with_a_stack() -> None:
+    """WebKit's failed `fetch` has no `stack`, and Pyodide then gives Python no exception:
+    the awaiting code hangs. The wrapper adds one, and leaves other engines' errors alone."""
+    available = node.availability([])
+    if available.node is None:
+        pytest.skip(f"no Node binary: {available.reason}")
+    result = node.run_harness(
+        "fetch-errors.mjs",
+        {},
+        node=available.node,
+        directory=Path(__file__).parent / "harness",
+    )
+    assert result.ok, result.stderr
+    outcome = cast("dict[str, Any]", result.payload)
+    assert outcome["webkit"] == {
+        "name": "TypeError",
+        "message": "Load failed",
+        "ownStack": "TypeError: Load failed",
+        "hasStack": True,
+        "isOriginal": True,
+    }
+    assert outcome["chromium"]["isOriginal"]
+    assert outcome["chromium"]["stackUnchanged"]
+    assert outcome["firefox"]["ownStack"] is None
+    assert outcome["firefox"]["hasStack"]
+    assert outcome["resolved"] == {"resolved": "response"}
+    assert outcome["wrappedOnce"]
