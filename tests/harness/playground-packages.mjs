@@ -24,6 +24,13 @@ const playwright = require("playwright");
 const BOOT_TIMEOUT_MS = 300_000;
 
 /**
+ * How both engines word a policy violation in the console: Chromium "violates the following
+ * Content Security Policy directive", Firefox "Content-Security-Policy: The page's settings
+ * blocked". Measured 2026-12-06.
+ */
+const VIOLATION = /Content.Security.Policy/i;
+
+/**
  * Hosts a page or frame request went to, deduplicated, in first-seen order.
  *
  * @param {string[]} urls
@@ -83,7 +90,13 @@ async function openLink(browser, fragment, expect) {
   const requests = [];
   context.on("request", (request) => requests.push(request.url()));
   const page = await context.newPage();
-  page.on("console", (message) => process.stderr.write(`[page] ${message.text()}\n`));
+  const violations = [];
+  page.on("console", (message) => {
+    process.stderr.write(`[page] ${message.text()}\n`);
+    if (VIOLATION.test(message.text())) {
+      violations.push(message.text());
+    }
+  });
   await page.goto(`${config.url}#${fragment}`);
   // Settled either way: the notice is up, or the frame has been pointed at the runner.
   await page.waitForFunction(
@@ -114,6 +127,7 @@ async function openLink(browser, fragment, expect) {
     hosts: hosts(requests),
     urls: requests,
     sandbox,
+    violations,
   };
 }
 
@@ -188,16 +202,71 @@ async function draftFromLink(browser) {
   return { asked, hosts: hosts(requests) };
 }
 
+/**
+ * Run the escape program, and record every response any frame got from the other origin.
+ *
+ * @param {import("playwright").Browser} browser
+ */
+async function escape(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const otherResponses = [];
+  context.on("response", (response) => {
+    if (response.url().startsWith(config.other)) {
+      otherResponses.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  const page = await context.newPage();
+  page.on("console", (message) => process.stderr.write(`[escape] ${message.text()}\n`));
+  await page.goto(`${config.url}#${config.escape}`);
+  const frame = await runnerFrame(page);
+  const screen = await screenWith(frame, "PROBED");
+  const report = await frame.evaluate(() => globalThis.escapeReport ?? null);
+  await context.close();
+  return { screen, report: report === null ? null : JSON.parse(report), otherResponses };
+}
+
+/**
+ * Run a program that loads another page into its frame, and see what the playground does.
+ *
+ * @param {import("playwright").Browser} browser
+ */
+async function navigateAway(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  // Engines differ here (measured 2026-12-06): Firefox applies the playground page's
+  // `frame-src 'self'` to the frame's own navigation and blocks it; Chromium lets it load,
+  // and the playground replaces the frame. Either ends the wait.
+  let blocked = false;
+  page.on("console", (message) => {
+    blocked ||= VIOLATION.test(message.text()) && message.text().includes("frame-src");
+  });
+  await page.goto(`${config.url}#${config.navigate}`);
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+  let status = "";
+  while (Date.now() < deadline && !blocked && !status.includes("left the runner")) {
+    await page.waitForTimeout(250);
+    status = (await page.locator("#status").textContent()) ?? "";
+  }
+  // Long enough for a page that got through to finish loading, if one did.
+  await page.waitForTimeout(2000);
+  status = (await page.locator("#status").textContent()) ?? "";
+  const frameUrls = page.frames().map((frame) => frame.url());
+  await context.close();
+  return { status, blocked, frameUrls };
+}
+
 async function main() {
   const browser = await playwright[config.engine].launch();
   try {
-    const result = { browserVersion: browser.version() };
+    const result = { browserVersion: browser.version(), other: config.other };
     for (const [name, { fragment, expect }] of Object.entries(config.links)) {
       result[name] = await openLink(browser, fragment, expect);
     }
     result.topLevel = await openRunnerDirectly(browser);
     result.added = await addFromPanel(browser);
     result.draft = await draftFromLink(browser);
+    result.escape = await escape(browser);
+    result.navigate = await navigateAway(browser);
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
     await browser.close();

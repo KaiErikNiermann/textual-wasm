@@ -94,6 +94,105 @@ LINKS: Final[dict[str, dict[str, str]]] = {
     },
 }
 
+ESCAPE: Final[str] = """
+import asyncio
+import json
+
+import js
+import micropip
+from pyodide.ffi import create_proxy, to_js
+from pyodide.http import pyfetch
+from textual.app import App
+from textual.widgets import Static
+
+OTHER = "{other}"
+violations = []
+
+
+def record(event):
+    violations.append(event.effectiveDirective)
+
+
+js.addEventListener("securitypolicyviolation", create_proxy(record))
+
+
+def element(tag, **attributes):
+    node = js.document.createElement(tag)
+    for name, value in attributes.items():
+        node.setAttribute(name, value)
+    js.document.head.append(node)
+
+
+def send_xhr(url):
+    request = js.XMLHttpRequest.new()
+    request.open("GET", url)
+    request.send()
+
+
+async def remove_policy_then_fetch():
+    for meta in js.document.querySelectorAll("meta[http-equiv]"):
+        meta.remove()
+    await js.fetch(OTHER + "after-removal.txt")
+
+
+ATTEMPTS = {{
+    "fetch": lambda: js.fetch(OTHER + "x.txt"),
+    "pyfetch": lambda: pyfetch(OTHER + "py.txt"),
+    "xhr": lambda: send_xhr(OTHER + "xhr.txt"),
+    "websocket": lambda: js.WebSocket.new(OTHER.replace("http", "ws") + "ws"),
+    "script": lambda: element("script", src=OTHER + "x.js"),
+    "style": lambda: element("link", rel="stylesheet", href=OTHER + "x.css"),
+    "img": lambda: element("img", src=OTHER + "x.svg"),
+    "iframe": lambda: element("iframe", src=OTHER + "page.html"),
+    "eval": lambda: js.eval("1 + 1"),
+    "blob worker": lambda: js.Worker.new(
+        js.URL.createObjectURL(js.Blob.new(to_js(["postMessage(1)"])))
+    ),
+    "micropip url": lambda: micropip.install(OTHER + "other-1.0-py3-none-any.whl"),
+    "policy removed": remove_policy_then_fetch,
+}}
+
+
+class Escape(App[None]):
+    def compose(self):
+        yield Static("PROBING", id="out")
+
+    async def on_mount(self) -> None:
+        refused = []
+        for name, attempt in ATTEMPTS.items():
+            try:
+                outcome = attempt()
+                if hasattr(outcome, "__await__"):
+                    await outcome
+            except Exception:
+                refused.append(name)
+        await asyncio.sleep(2)
+        js.globalThis.escapeReport = json.dumps(
+            {{"refused": refused, "violations": sorted(set(violations))}}
+        )
+        self.query_one("#out", Static).update("PROBED")
+"""
+"""A program that tries every way out of the runner frame it can reach from Python.
+
+`{other}` is another origin that serves files to anyone; the harness records whether any
+request reached it. `refused` is what raised in Python, `violations` what the policy
+reported, which is the only record of attempts that fail silently (an element that never
+loads)."""
+
+NAVIGATE: Final[str] = """
+import js
+from textual.app import App
+from textual.widgets import Static
+
+
+class Away(App[None]):
+    def compose(self):
+        yield Static("LEAVING")
+
+    def on_mount(self) -> None:
+        js.location.href = "{other}page.html"
+"""
+
 TOP_LEVEL: Final[str] = share.encode(
     "import js\njs.document.title = 'RAN'\n" + APP.format(text='"RAN"')
 )
@@ -110,12 +209,24 @@ def site() -> Path:
     return PLAYGROUND / "dist"
 
 
+@pytest.fixture(scope="module")
+def other_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Files on another origin, for the escape attempts to reach for."""
+    directory = tmp_path_factory.mktemp("other")
+    for name in ("x.txt", "py.txt", "xhr.txt", "after-removal.txt", "x.js", "x.css", "x.svg"):
+        (directory / name).write_text("reached\n", encoding="utf-8")
+    (directory / "page.html").write_text(
+        "<!doctype html><title>Other page</title><p>Not the playground.</p>", encoding="utf-8"
+    )
+    return directory
+
+
 @pytest.fixture(scope="module", params=engines())
-def observed(request: pytest.FixtureRequest, site: Path) -> dict[str, Any]:
+def observed(request: pytest.FixtureRequest, site: Path, other_site: Path) -> dict[str, Any]:
     available = node.availability([node.PLAYWRIGHT_PACKAGE])
     if not available.available or available.node is None or available.resolve_from is None:
         pytest.skip(f"{available.reason} {node.BROWSER_HINT}")
-    with background_server(site) as url:
+    with background_server(site) as url, background_server(other_site) as other:
         result = node.run_harness(
             "playground-packages.mjs",
             {
@@ -124,6 +235,9 @@ def observed(request: pytest.FixtureRequest, site: Path) -> dict[str, Any]:
                 "engine": request.param,
                 "links": LINKS,
                 "topLevel": TOP_LEVEL,
+                "other": other,
+                "escape": share.encode(ESCAPE.format(other=other)),
+                "navigate": share.encode(NAVIGATE.format(other=other)),
             },
             node=available.node,
             directory=HARNESS_DIR,
@@ -216,3 +330,58 @@ def test_a_link_saved_as_the_draft_still_asks(observed: dict[str, Any]) -> None:
     record = observed["draft"]
     assert record["asked"]
     assert not PYPI_HOSTS & set(record["hosts"])
+
+
+# --- the runner frame's own policy --------------------------------------------------------
+
+ESCAPE_ATTEMPTS: Final[tuple[str, ...]] = (
+    "fetch",
+    "pyfetch",
+    "eval",
+    "micropip url",
+    "policy removed",
+)
+"""The attempts that raise in Python, in both engines, when the policy blocks them.
+
+Not the WebSocket (Chromium constructs it and fails it later) or the blob worker (both
+engines construct it and fail it later), measured 2026-12-06: those show up as `connect-src`
+and `worker-src` violations instead."""
+
+
+def test_nothing_from_the_runner_reaches_another_origin(observed: dict[str, Any]) -> None:
+    """The whole point: an app, and any package it installs, cannot send to or load from a
+    host the policy does not name, by any of the routes Python reaches."""
+    record = observed["escape"]
+    assert record["report"] is not None, record["screen"]
+    assert record["otherResponses"] == []
+
+
+def test_each_escape_attempt_is_refused(observed: dict[str, Any]) -> None:
+    refused = set(observed["escape"]["report"]["refused"])
+    assert set(ESCAPE_ATTEMPTS) <= refused
+
+
+def test_the_policy_reports_each_kind_of_blocked_load(observed: dict[str, Any]) -> None:
+    """Elements that never load raise nothing; the violations are their record."""
+    violations = set(observed["escape"]["report"]["violations"])
+    for directive in ("connect-src", "img-src", "frame-src", "worker-src"):
+        assert directive in violations
+    assert any(name.startswith("script-src") for name in violations)
+    assert any(name.startswith("style-src") for name in violations)
+
+
+def test_a_runner_cannot_leave_another_page_in_its_place(observed: dict[str, Any]) -> None:
+    """The runner's policy cannot stop its frame loading another page. Firefox blocks it
+    with the playground page's `frame-src`; where that does not apply (Chromium), the
+    playground notices the second load and takes the frame down. Either way the other page
+    is not left inside the playground, where it could pose as the app."""
+    record = observed["navigate"]
+    other = observed["other"]
+    assert record["blocked"] or "left the runner" in record["status"]
+    assert [url for url in record["frameUrls"] if url.startswith(other)] == []
+
+
+def test_a_normal_run_raises_no_violation(observed: dict[str, Any]) -> None:
+    """Measured, not assumed: the policy allows everything a run with a package install
+    needs."""
+    assert observed["install"]["violations"] == []

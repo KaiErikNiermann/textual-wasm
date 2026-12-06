@@ -127,6 +127,35 @@ Compression is asynchronous and need not finish in call order - Firefox finishes
 program started second before a long one started first - so a run checks that it is still
 the latest before replacing the frame, or the older program would replace the newer one.
 */
+/**
+ * A new, empty runner frame in the place and style of `frame`, sandboxed.
+ *
+ * @param {HTMLIFrameElement} frame
+ * @returns {HTMLIFrameElement}
+ */
+function runnerFrameLike(frame) {
+  const fresh = document.createElement("iframe");
+  fresh.id = frame.id;
+  fresh.className = frame.className;
+  fresh.title = frame.title;
+  // See the module comment: no allow-same-origin, ever.
+  fresh.sandbox.add("allow-scripts", "allow-popups", "allow-downloads");
+  return fresh;
+}
+
+/**
+ * Replace a runner frame that has left the runner with an empty one, and say why.
+ *
+ * @param {HTMLIFrameElement} frame
+ */
+function stopNavigatedFrame(frame) {
+  frame.replaceWith(runnerFrameLike(frame));
+  setStatus(
+    "The program left the runner by loading another page in its frame, so it was stopped.",
+    "error",
+  );
+}
+
 async function run(source) {
   dismissAsk();
   runs.latest += 1;
@@ -137,13 +166,18 @@ async function run(source) {
   }
   showInAddressBar(fragment);
   const current = document.querySelector("#runner");
-  const fresh = document.createElement("iframe");
-  fresh.id = current.id;
-  fresh.className = current.className;
-  fresh.title = current.title;
-  // See the module comment: no allow-same-origin, ever.
-  fresh.sandbox.add("allow-scripts", "allow-popups", "allow-downloads");
+  const fresh = runnerFrameLike(current);
   fresh.src = new URL(`#${fragment}`, runnerUrl).href;
+  // The runner loads once. A second load means the program navigated its frame elsewhere,
+  // which no policy in the frame can prevent; the page it went to would go on running
+  // inside the playground, so the frame is replaced before it can pose as part of it.
+  let loads = 0;
+  fresh.addEventListener("load", () => {
+    loads += 1;
+    if (loads > 1) {
+      stopNavigatedFrame(fresh);
+    }
+  });
   current.replaceWith(fresh);
   setStatus("Running in a fresh interpreter. Click the terminal to type into the app.");
 }
