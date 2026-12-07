@@ -5,7 +5,7 @@ textual==8.2.8
 pyte==0.8.2
 markdown-it-py==4.3.0
 mdit-py-plugins==0.7.0
-platformdirs==4.14.8
+platformdirs==4.14.9
 pygments==2.21.0
 rich==15.0.0
 typing-extensions==4.16.0
