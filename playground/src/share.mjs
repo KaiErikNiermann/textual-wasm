@@ -56,9 +56,9 @@ export const MAX_SOURCE_BYTES = 1 << 20;
  * for anything a person types: it took under a millisecond for programs up to 14 KB in Node.
  *
  * @param {string} source
- * @returns {Promise<string>} the fragment, without its `#`
+ * @returns {string} the fragment, without its `#`
  */
-export async function encode(source) {
+export function encode(source) {
   const bytes = deflateSync(new TextEncoder().encode(source), { level: 9, dictionary: DICTIONARY });
   return PREFIX + bytes.toBase64({ alphabet: "base64url", omitPadding: true });
 }

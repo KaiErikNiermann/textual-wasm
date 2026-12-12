@@ -108,24 +108,10 @@ function showInAddressBar(fragment) {
 }
 
 /**
-Counts calls to `run`, so one whose compression finished late can tell it has been overtaken.
-*/
-const runs = { latest: 0 };
-
-/**
 Run `source` in a fresh frame.
-
-Compression is asynchronous and need not finish in call order - Firefox finishes a short
-program started second before a long one started first - so a run checks that it is still
-the latest before replacing the frame, or the older program would replace the newer one.
 */
-async function run(source) {
-  runs.latest += 1;
-  const ticket = runs.latest;
-  const fragment = await encode(source);
-  if (ticket !== runs.latest) {
-    return;
-  }
+function run(source) {
+  const fragment = encode(source);
   showInAddressBar(fragment);
   const current = document.querySelector("#runner");
   const fresh = document.createElement("iframe");
@@ -140,7 +126,7 @@ async function run(source) {
 }
 
 async function copyLink(source) {
-  const fragment = await encode(source);
+  const fragment = encode(source);
   showInAddressBar(fragment);
   const link = location.href;
   const size = `${(link.length / 1024).toFixed(1)} KB`;
@@ -186,8 +172,8 @@ function createEditor(initialSource) {
       // Highest precedence so Mod-Enter is not taken by basicSetup's "insert blank line".
       Prec.highest(
         keymap.of([
-          { key: "Mod-Enter", run: (editor) => (void run(editor.state.doc.toString()), true) },
-          { key: "Mod-s", run: (editor) => (void run(editor.state.doc.toString()), true) },
+          { key: "Mod-Enter", run: (editor) => (run(editor.state.doc.toString()), true) },
+          { key: "Mod-s", run: (editor) => (run(editor.state.doc.toString()), true) },
         ]),
       ),
       EditorView.updateListener.of((update) => {
@@ -198,7 +184,7 @@ function createEditor(initialSource) {
         settle = setTimeout(() => {
           const source = update.state.doc.toString();
           draft.write(source);
-          void encode(source).then(showInAddressBar);
+          showInAddressBar(encode(source));
         }, SETTLE_MS);
       }),
     ],
@@ -220,7 +206,7 @@ function populateStarters(view) {
     // One transaction, so Ctrl+Z brings back what was there before.
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
     starterPicker.value = "";
-    void run(source);
+    run(source);
   });
 }
 
@@ -233,10 +219,11 @@ async function main() {
   const view = createEditor(opening);
   populateStarters(view);
   const source = () => view.state.doc.toString();
-  document.querySelector("#run").addEventListener("click", () => void run(source()));
+  document.querySelector("#run").addEventListener("click", () => run(source()));
   document.querySelector("#share").addEventListener("click", () => void copyLink(source()));
   document.querySelector("#detach").addEventListener("click", (event) => {
-    event.currentTarget.href = location.href;
+    // The address bar can still hold the previous draft during the edit debounce.
+    event.currentTarget.href = new URL(`#${encode(source())}`, location.href).href;
   });
   // `replaceState` fires no event, so this hears only a link pasted into the address bar of an
   // open playground - which should open that program, not leave the old one on screen.
@@ -244,12 +231,12 @@ async function main() {
     try {
       const incoming = await decode(location.hash);
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: incoming } });
-      await run(incoming);
+      run(incoming);
     } catch (error) {
       setStatus(`This link could not be opened: ${error.message}`, "error");
     }
   });
-  await run(source());
+  run(source());
   if (problem !== null) {
     setStatus(problem, "error");
   }
