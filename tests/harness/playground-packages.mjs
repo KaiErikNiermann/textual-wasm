@@ -180,6 +180,9 @@ async function draftFromLink(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   await page.goto(`${config.url}#${config.links.plain.fragment}`);
+  // The page listens for `hashchange` only once it has decoded its first link, which can be
+  // after `load`. The first run comes after the listener, so a change before it can be lost.
+  await page.waitForFunction(() => document.querySelector("#runner").src.includes("/runner/"));
   await page.evaluate((fragment) => {
     location.hash = fragment;
   }, config.links.install.fragment);
