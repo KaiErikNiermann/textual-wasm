@@ -20,6 +20,8 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 
+import { doesDeclarePackages } from "./dependencies.mjs";
+import { askBeforeInstalling, attachPackagesPanel, dismissAsk } from "./packages-ui.mjs";
 import { decode, encode } from "./share.mjs";
 import counter from "../starters/counter.py?raw";
 import layout from "../starters/layout.py?raw";
@@ -84,9 +86,9 @@ const draft = {
 /**
  * The program this page opens with: a link's, else the last draft, else the first starter.
  *
- * @returns {Promise<{source: string, problem: string | null}>} `problem` says why a link
- *   that was present could not be used, so the page can say so instead of silently
- *   showing something else.
+ * @returns {Promise<{source: string, problem: string | null}>} `problem`
+ *   says why a link that was present could not be used, so the page can say so instead of
+ *   silently showing something else.
  */
 async function initialProgram() {
   const fallback = draft.read() ?? STARTERS.values().next().value;
@@ -94,9 +96,15 @@ async function initialProgram() {
     return { source: fallback, problem: null };
   }
   try {
-    return { source: await decode(location.hash), problem: null };
+    return {
+      source: await decode(location.hash),
+      problem: null,
+    };
   } catch (error) {
-    return { source: fallback, problem: `This link could not be opened: ${error.message}` };
+    return {
+      source: fallback,
+      problem: `This link could not be opened: ${error.message}`,
+    };
   }
 }
 
@@ -119,7 +127,37 @@ Compression is asynchronous and need not finish in call order - Firefox finishes
 program started second before a long one started first - so a run checks that it is still
 the latest before replacing the frame, or the older program would replace the newer one.
 */
+/**
+ * A new, empty runner frame in the place and style of `frame`, sandboxed.
+ *
+ * @param {HTMLIFrameElement} frame
+ * @returns {HTMLIFrameElement}
+ */
+function runnerFrameLike(frame) {
+  const fresh = document.createElement("iframe");
+  fresh.id = frame.id;
+  fresh.className = frame.className;
+  fresh.title = frame.title;
+  // See the module comment: no allow-same-origin, ever.
+  fresh.sandbox.add("allow-scripts", "allow-popups", "allow-downloads");
+  return fresh;
+}
+
+/**
+ * Replace a runner frame that has left the runner with an empty one, and say why.
+ *
+ * @param {HTMLIFrameElement} frame
+ */
+function stopNavigatedFrame(frame) {
+  frame.replaceWith(runnerFrameLike(frame));
+  setStatus(
+    "The program left the runner by loading another page in its frame, so it was stopped.",
+    "error",
+  );
+}
+
 async function run(source) {
+  dismissAsk();
   runs.latest += 1;
   const ticket = runs.latest;
   const fragment = await encode(source);
@@ -128,15 +166,43 @@ async function run(source) {
   }
   showInAddressBar(fragment);
   const current = document.querySelector("#runner");
-  const fresh = document.createElement("iframe");
-  fresh.id = current.id;
-  fresh.className = current.className;
-  fresh.title = current.title;
-  // See the module comment: no allow-same-origin, ever.
-  fresh.sandbox.add("allow-scripts", "allow-popups", "allow-downloads");
+  const fresh = runnerFrameLike(current);
   fresh.src = new URL(`#${fragment}`, runnerUrl).href;
+  // The runner loads once. A second load means the program navigated its frame elsewhere,
+  // which no policy in the frame can prevent, so the frame is replaced. A second layer only:
+  // the built page's `frame-src 'self'` already blocks the navigation in Chromium and
+  // Firefox (measured 2026-12-06). This catches what gets past that, as under `vite dev`
+  // with no page policy, but not a page that never finishes loading, since it never fires
+  // `load`.
+  let loads = 0;
+  fresh.addEventListener("load", () => {
+    loads += 1;
+    if (loads > 1) {
+      stopNavigatedFrame(fresh);
+    }
+  });
   current.replaceWith(fresh);
   setStatus("Running in a fresh interpreter. Click the terminal to type into the app.");
+}
+
+/**
+Run a program the page opened with, asking first if it installs packages.
+
+Programs that came from outside ask: a link's, and the saved draft, which can hold a link's
+program the reader never agreed to run (a link opened in a tab that already shows the
+playground becomes the draft once it is on screen). A program run with Run is the reader's
+own. The question is decided by `doesDeclarePackages`, which errs towards asking, so no
+reading of the block can let a program install without it. Until the reader answers,
+nothing runs and nothing is downloaded.
+*/
+async function runOpened(source, current) {
+  if (!doesDeclarePackages(source)) {
+    await run(source);
+    return;
+  }
+  setStatus("This program installs packages. Check them, then Install and run.");
+  await askBeforeInstalling(source);
+  await run(current());
 }
 
 async function copyLink(source) {
@@ -170,7 +236,7 @@ function colourScheme() {
   };
 }
 
-function createEditor(initialSource) {
+function createEditor(initialSource, onSettle) {
   const scheme = colourScheme();
   let settle;
   const view = new EditorView({
@@ -198,6 +264,7 @@ function createEditor(initialSource) {
         settle = setTimeout(() => {
           const source = update.state.doc.toString();
           draft.write(source);
+          onSettle();
           void encode(source).then(showInAddressBar);
         }, SETTLE_MS);
       }),
@@ -230,9 +297,18 @@ async function main() {
   document.documentElement.dataset.embedded = String(globalThis !== top);
 
   const { source: opening, problem } = await initialProgram();
-  const view = createEditor(opening);
+  let panel;
+  const view = createEditor(opening, () => panel.refresh());
   populateStarters(view);
   const source = () => view.state.doc.toString();
+  panel = attachPackagesPanel({
+    source,
+    replace: (next) =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+      }),
+    setStatus,
+  });
   document.querySelector("#run").addEventListener("click", () => void run(source()));
   document.querySelector("#share").addEventListener("click", () => void copyLink(source()));
   document.querySelector("#detach").addEventListener("click", (event) => {
@@ -243,13 +319,23 @@ async function main() {
   addEventListener("hashchange", async () => {
     try {
       const incoming = await decode(location.hash);
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: incoming } });
-      await run(incoming);
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: incoming },
+      });
+      await runOpened(incoming, source);
     } catch (error) {
       setStatus(`This link could not be opened: ${error.message}`, "error");
     }
   });
-  await run(source());
+  // Not awaited: a program that asks first waits on the reader, and the page is ready now.
+  // A draft goes through the same question as a link, for the reason `runOpened` gives.
+  void (async () => {
+    try {
+      await runOpened(source(), source);
+    } catch (error) {
+      setStatus(`The program could not be started: ${error}`, "error");
+    }
+  })();
   if (problem !== null) {
     setStatus(problem, "error");
   }

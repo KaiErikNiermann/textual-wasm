@@ -1,0 +1,87 @@
+/* The Packages panel and the notice before a link installs: rows of the toolbar that span it. */
+
+@layer components {
+  /* Guarded, because `display` here would otherwise beat the `hidden` attribute's. */
+  .panel:not([hidden]) {
+    --_bg: var(--color-raised);
+
+    display: grid;
+    gap: var(--space-2);
+    background: var(--_bg);
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-1);
+    flex-basis: 100%;
+    font-size: var(--text-1);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  /* The notice before a link installs: a flat brand tint, so it reads as a question to
+     answer rather than as one more settings row. */
+  .panel[data-tone="ask"] {
+    --_bg: var(--color-brand-tint);
+  }
+
+  .panel-caption {
+    color: var(--color-ink-dim);
+  }
+
+  .package-list {
+    display: grid;
+    gap: var(--space-1);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* The entry in one column, its remove button in the next, shared by every row. */
+  .package-row {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .package-entry {
+    color: var(--color-brand);
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .package-problem {
+    color: var(--color-warn);
+  }
+
+  .package-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .package-input {
+    cursor: text;
+    flex: 1 1 var(--status-min);
+    font-family: var(--font-mono);
+  }
+
+  .icon-button {
+    display: grid;
+    place-items: center;
+    padding: var(--space-1);
+  }
+
+  .icon {
+    block-size: var(--icon-size);
+    fill: none;
+    flex: none;
+    inline-size: var(--icon-size);
+    stroke: currentcolor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: var(--icon-stroke);
+  }
+
+  .count {
+    font-variant-numeric: tabular-nums;
+  }
+}

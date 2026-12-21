@@ -57,11 +57,12 @@ pytest-asyncio = "^1.5"
 ruff = "^0.17"
 pyright = "^1.1"
 radon = "^6.0"
-semgrep = "^1.187"
+semgrep = "^1.189"
 pyyaml = "^6.0.4"
 types-pyyaml = "^6.0.12.20260906"
 psutil = "^7.2.2"
-zstandard = "^0.25.0"
+zstandard = "^0.26.0"
+hypothesis = "^6.170.29"
 
 
 [tool.poetry.group.docs.dependencies]
@@ -146,7 +147,8 @@ venv = ".venv"
 # --- Pytest -----------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["playground/runner", "bench"]
+# The root too, so a suite can import a shared helper as `tests.<module>`.
+pythonpath = [".", "playground/runner", "bench"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-q --strict-markers"

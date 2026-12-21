@@ -18,3 +18,7 @@ LOG.md
 # Benchmark builds, partial runs and other local scratch output
 .scratch/
 .upstream-issues/
+
+# Local Backlog.md board and agent notes, never committed.
+/backlog/
+CLAUDE.md

@@ -20,12 +20,12 @@ rules:
       accidentally native.
     paths:
       include:
-        - "src/textual_wasm/probe.py"
-        - "src/textual_wasm/target.py"
-        - "src/textual_wasm/driver.py"
-        - "src/textual_wasm/app.py"
-        - "src/textual_wasm/report.py"
-        - "src/textual_wasm/compare.py"
+        - "**/src/textual_wasm/probe.py"
+        - "**/src/textual_wasm/target.py"
+        - "**/src/textual_wasm/driver.py"
+        - "**/src/textual_wasm/app.py"
+        - "**/src/textual_wasm/report.py"
+        - "**/src/textual_wasm/compare.py"
     # Comparisons only. Reading `sys.platform` to *report* it is required - the probe puts
     # it in `RuntimeFacts` - and a rule that cannot tell reporting from branching would have
     # to be suppressed in the one file it most needs to watch.

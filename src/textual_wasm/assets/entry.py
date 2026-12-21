@@ -9,6 +9,7 @@ The page fetches this, runs it, and calls `start("package.module:AppClass")`.
 
 from __future__ import annotations
 
+import inspect
 import os
 from typing import Any
 
@@ -48,4 +49,15 @@ async def start(entry: str) -> Any:
     # because routing crash output away from a browser console nobody reads is not something
     # a host should have to remember.
     diagnostics.install()
-    return await _load(entry)().run_async()
+    return await (await build_app(entry)).run_async()
+
+
+async def build_app(entry: str) -> Any:
+    """Make the app an entry names: an `App` subclass, or a factory that returns one.
+
+    The factory may be `async def`. An app that has to do asynchronous work before it can
+    exist at all - installing packages with micropip, which only has an async API - has no
+    other place to do it, since this is the first await the runtime gives it.
+    """
+    made = _load(entry)()
+    return await made if inspect.isawaitable(made) else made

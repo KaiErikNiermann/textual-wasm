@@ -17,12 +17,14 @@ from types import TracebackType
 from typing import Any, ClassVar
 from unittest import mock
 
+from rich.text import Text
 from rich.traceback import Traceback
 from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
 from textual.widgets import Static
 
-from playground_runner import share
+from playground_runner import dependencies, share
+from textual_wasm import packages
 
 PROGRAM_NAME = "app.py"
 """What the program is saved as, and so what its tracebacks name. Matches the editor's tab."""
@@ -46,9 +48,12 @@ class Failure(App[None]):
         self._detail = detail
 
     def compose(self) -> ComposeResult:
-        yield Static(self._heading, id="heading")
+        # As `Text`, never as a markup string: the detail quotes the link, the program and
+        # package names, all someone else's, and `[link=...]` in them must stay text.
+        yield Static(Text(self._heading), id="heading")
         with VerticalScroll():
-            yield Static(self._detail, id="detail")
+            detail = self._detail
+            yield Static(Text(detail) if isinstance(detail, str) else detail, id="detail")
 
 
 def _is_app_class(value: object) -> bool:
@@ -100,14 +105,55 @@ def load(source: str, directory: Path) -> App[Any]:
     return started[-1] if started else _app_in(namespace)
 
 
-def create() -> App[Any]:
-    """The build's entry: the program in this frame's URL fragment, ready to run."""
+async def install_dependencies(source: str) -> None:
+    """Install what the program's ``# /// script`` block declares, after checking all of it.
+
+    Every entry is validated and checked against the runtime before the first request, so a
+    link that names a URL or a conflicting version fetches nothing. micropip then installs
+    from PyPI and Pyodide's own package set only: its index is its default,
+    https://pypi.org/simple (micropip 0.11.1, package_index.py:21-22), and nothing has run
+    yet that could have changed it.
+
+    Raises:
+        dependencies.MetadataError: If the block or an entry is refused.
+        packages.InstallError: If micropip could not install them.
+    """
+    metadata = dependencies.read(source)
+    if metadata is None or not metadata.dependencies:
+        return
+    dependencies.check_runtime(metadata)
+    await packages.install([str(requirement) for requirement in metadata.dependencies])
+
+
+def is_sandboxed(origin: str) -> bool:
+    """Whether this frame has the opaque origin the playground page's sandbox gives it.
+
+    The page frames the runner without `allow-same-origin`, which is the only thing between a
+    linked program and the storage of every site on this host. A link straight to
+    `runner/#v2...` would run the same program as a top-level page with none of that, so the
+    runner refuses to run anywhere but in such a frame.
+    """
+    return origin == "null"
+
+
+async def create() -> App[Any]:
+    """The build's entry: the program in this frame's URL fragment, its packages installed."""
     import js  # noqa: PLC0415 - exists only inside Pyodide
 
+    if not is_sandboxed(str(js.origin)):
+        return Failure(
+            "Open this program in the playground",
+            "The runner runs programs only inside the playground page's sandboxed frame, "
+            "never as a page of its own.",
+        )
     try:
         source = share.decode(js.location.hash)
     except share.ShareError as error:
         return Failure("No program to run", str(error))
+    try:
+        await install_dependencies(source)
+    except (dependencies.MetadataError, packages.InstallError) as error:
+        return Failure("The program's packages could not be installed", str(error))
     try:
         return load(source, Path.cwd())
     except NoAppError as error:

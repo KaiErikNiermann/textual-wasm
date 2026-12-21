@@ -19,6 +19,7 @@
     --color-ink-dim: color-mix(in oklch, var(--color-ink) 62%, var(--color-surface));
     --color-edge: color-mix(in oklch, var(--color-ink) 16%, transparent);
     --color-raised: color-mix(in oklch, var(--color-ink) 5%, var(--color-surface));
+    --color-brand-tint: color-mix(in oklch, var(--color-brand) 12%, var(--color-surface));
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 1rem;
@@ -35,6 +36,8 @@
     --status-min: 16rem;
     --duration-0: 1ms;
     --duration-1: 160ms;
+    --icon-size: 1rem;
+    --icon-stroke: 2;
   }
 
   @media (prefers-color-scheme: dark) {

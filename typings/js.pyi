@@ -30,3 +30,7 @@ crossOriginIsolated: bool
 
 Gates SharedArrayBuffer, and therefore Pyodide's interrupt buffer and urllib3's
 streaming worker - but not Python threads, which no header can enable."""
+
+origin: str
+"""The global's origin: ``"null"`` in a frame sandboxed without ``allow-same-origin``,
+whatever its URL says, which is how the playground runner knows it is in one."""

@@ -51,6 +51,16 @@ export const STORAGE_MOUNT = "/persist";
 export const BRIDGE_MODULE = "textual_wasm_bridge";
 
 /**
+ * Name the package installer is registered under.
+ *
+ * `textual_wasm.packages` resolves the module by this name. Duplicated there as
+ * `PACKAGES_MODULE`; a test asserts the two agree. It lets an application install more
+ * packages after boot through the same `installRequirements` - one retry, the same idea of
+ * which failures are permanent - instead of a second copy of that logic in Python.
+ */
+export const PACKAGES_MODULE = "textual_wasm_packages";
+
+/**
  * How many messages a relay holds for a receiver that has not arrived yet.
  *
  * Small on purpose. The queue exists to survive the gap between a page sending and an
@@ -362,7 +372,48 @@ export async function importPyodide(manifest) {
  *   the application exits. It is deliberately not awaited here: a module whose top-level
  *   evaluation waits for the application to exit never finishes evaluating.
  */
+/**
+ * Make every failed `fetch` reject with an error Pyodide can hand to Python.
+ *
+ * Pyodide treats a JavaScript value as an error only if it has a `stack` property, or is a
+ * `DOMException` (`JsProxy_compute_typeflags` in `src/core/jsproxy.c`, pyodide 314.0.6 and
+ * `main` at a080884). WebKit rejects a failed `fetch` with a `TypeError` that has no `stack`
+ * (measured 2026-12-06, WebKit 27.2: refused connections, CORS failures and policy blocks
+ * alike). Python then gets no exception at all: the awaiting code hangs, and the console
+ * shows `TypeError: invalid exception object`. Chromium and Firefox give such errors a
+ * `stack`, so this changes nothing there.
+ *
+ * The same error object is rethrown with a `stack` added, so callers that check its type or
+ * identity see no difference. Drop this once a Pyodide release recognises such errors.
+ *
+ * @param {typeof globalThis} scope the global whose `fetch` to wrap: a window or a worker
+ */
+export function giveFetchErrorsAStack(scope) {
+  const nativeFetch = scope.fetch;
+  if (STACKED_FETCHES.has(nativeFetch)) {
+    return;
+  }
+  const wrapped = async (...parameters) => {
+    try {
+      return await nativeFetch.apply(scope, parameters);
+    } catch (error) {
+      if (error !== null && typeof error === "object" && !Object.hasOwn(error, "stack")) {
+        error.stack ??= `${error.name}: ${error.message}`;
+      }
+      throw error;
+    }
+  };
+  STACKED_FETCHES.add(wrapped);
+  scope.fetch = wrapped;
+}
+
+/**
+ * The wrappers already installed, so a second boot in the same global does not wrap twice.
+ */
+const STACKED_FETCHES = new WeakSet();
+
 export async function boot({ manifest, host, bridge, loadPyodide, onStatus }) {
+  giveFetchErrorsAStack(globalThis);
   onStatus("booting", "starting Python…", "interpreter");
   const pyodide = await loadPyodide({
     indexURL: manifest.pyodideIndexUrl,
@@ -390,6 +441,18 @@ export async function boot({ manifest, host, bridge, loadPyodide, onStatus }) {
     // The original is kept as `cause` so the console still has the full traceback.
     throw new Error(explainInstallFailure(error), { cause: error });
   }
+  pyodide.registerJsModule(PACKAGES_MODULE, {
+    /**
+     * @param {string[]} requirements
+     * @returns {Promise<void>} rejects with micropip's own error once the retry is spent
+     */
+    install: async (requirements) => {
+      // No phase: this is the application's work, after boot, and a performance mark here
+      // would land inside the boot phases the benchmarks measure.
+      onStatus("booting", `installing ${requirements.length} more package(s)…`);
+      await installRequirements(pyodide, requirements);
+    },
+  });
   const sources = await fetch(manifest.sourcesUrl);
   installPackages(pyodide, await sources.json());
 
