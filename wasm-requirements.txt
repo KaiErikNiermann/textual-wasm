@@ -3,12 +3,12 @@
 # two runtimes load identical code.
 textual==8.2.8
 pyte==0.8.2
-markdown-it-py==4.3.0
-mdit-py-plugins==0.7.0
-platformdirs==4.15.0
+markdown-it-py==4.4.0
+mdit-py-plugins==0.8.0
+platformdirs==4.16.0
 pygments==2.21.0
 rich==15.0.0
 typing-extensions==4.16.0
 wcwidth==0.9.6
 mdurl==0.1.2
-linkify-it-py==2.2.1
+linkify-it-py==2.2.3
